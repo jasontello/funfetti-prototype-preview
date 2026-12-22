@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Design preview</title></head>
+<body><p id="status" style="font:18px system-ui;text-align:center;margin-top:30vh">Opening preview...</p>
+<script>
+(async()=>{
+ const msg=document.getElementById('status');
+ const token=location.hash.slice(1);
+ if(!/^[a-f0-9]{64}$/.test(token)){msg.textContent='Open the complete preview link to view this page.';return}
+ const key=await crypto.subtle.importKey('raw',Uint8Array.from(token.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['decrypt']);
+ async function load(file){
+   const res=await fetch(file+'.bin');
+   if(!res.ok)throw Error('Download failed');
+   const b=new Uint8Array(await res.arrayBuffer());
+   return crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.subarray(12));
+ }
+ const data=JSON.parse(new TextDecoder().decode(await load('page')));
+ const assets={};
+ for(const [n,url] of Object.entries(data.assets)) assets[n]=URL.createObjectURL(await (await fetch(url)).blob());
+ const page=new DOMParser().parseFromString(data.html.replace(/media\/([\w.-]+)/g,(_,n)=>assets[n]),'text/html');
+ document.title=page.title;
+ document.head.append(page.querySelector('style'));
+ document.body.replaceChildren(...page.body.childNodes);
+ function script(src){const s=document.createElement('script');s.textContent=src;document.body.append(s)}
+ script(data.icons);
+ const video=document.querySelector('video'),cache={};
+ let turn=0;
+ async function play(name){
+   const id=++turn;
+   video.pause();video.setAttribute('aria-busy','true');
+   video.style.opacity='.65';
+   try{
+     cache[name]??=load(name==='film'?1:0).then(buf=>URL.createObjectURL(new Blob([buf],{type:'video/mp4'})));
+     const url=await cache[name];
+     if(id!==turn)return;
+     video.src=url;
+     await video.play().catch(()=>{});
+   }catch{delete cache[name];if(id===turn)alert('Video could not load. Please try again.')}
+   finally{if(id===turn){video.removeAttribute('aria-busy');video.style.opacity=''}}
+ }
+ window.previewMedia={assets,play};
+ script('(()=>{const {assets,play}=window.previewMedia;'+data.js.replace(/const v=\$\('#film video'\);v.src=.*?;/,"play(b.dataset.film);").replace('v.play();','')+'\n})();');
+ const first=document.querySelector('[data-film]');
+ const start=()=>{if(!video.hasAttribute('src')&&!video.hasAttribute('aria-busy'))first.click()};
+ video.addEventListener('click',start);
+ video.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')start()});
+ video.style.cursor='pointer';
+ document.addEventListener('click',e=>{
+   const a=e.target.closest('a[href^="#"]');
+   if(!a)return;
+   const dest=document.getElementById(a.hash.slice(1));
+   if(dest){e.preventDefault();dest.scrollIntoView()}
+ });
+})().catch(()=>document.body.textContent='Could not open the preview. Check the full link and reload.');
+</script></body></html>
